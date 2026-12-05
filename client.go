@@ -224,13 +224,20 @@ func (c *Client) doRequest(ctx context.Context, method, requestURL, value string
 		r = strings.NewReader(value)
 	}
 
-	err := c.doLogin(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("Could not login: " + err.Error())
-	}
+	// Mail-in-a-Box accepts the account password or an API token as HTTP
+	// Basic auth on each request. Only an account with TOTP needs a login
+	// session, because Mail-in-a-Box accepts each TOTP code only once.
+	secret := c.password
+	if c.totp_secret != "" {
+		err := c.doLogin(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("Could not login: " + err.Error())
+		}
 
-	if apikey == "" {
-		return nil, fmt.Errorf("Could not login")
+		if apikey == "" {
+			return nil, fmt.Errorf("Could not login")
+		}
+		secret = apikey
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, requestURL, r)
@@ -238,7 +245,7 @@ func (c *Client) doRequest(ctx context.Context, method, requestURL, value string
 		return nil, err
 	}
 	req.Header.Set("Accept", "json")
-	req.Header.Add("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(c.email+":"+apikey)))
+	req.Header.Add("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(c.email+":"+secret)))
 
 	resp, err := http.DefaultClient.Do(req)
 	defer resp.Body.Close()
